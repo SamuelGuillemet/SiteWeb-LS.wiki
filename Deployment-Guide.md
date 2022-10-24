@@ -77,7 +77,7 @@ $ sudo -H pip3 install virtualenv
 
 We can start forming our project. Move into a directory where we can keep our project files and create a virtal environment:
 ```
-$ virtualenv env-intervenir
+$ virtualenv venv
 ```
 
 In order to use this django project and install requirements, clone this repository:
@@ -88,9 +88,9 @@ $ git clone https://github.com/xanode/intervenir.git
 Now activate the virtual environment, move in the directory and install python requirements:
 ```
 $ source env-intervenir/bin/activate
-(env-intervenir) $ cd intervenir
-(env-intervenir) $ pip install psycopg2-binary
-(env-intervenir) $ pip install -r requirements.txt
+(venv) $ cd intervenir
+(venv) $ pip install psycopg2-binary
+(venv) $ pip install -r requirements.txt
 ```
 Notice that your prompt should have changed after the first command.
 
@@ -99,7 +99,7 @@ Notice that your prompt should have changed after the first command.
 In this repository, Django settings are set for development purposes. We need to change them for production.
 Open [settings.py](intervenir/settings.py) file:
 ```
-(env-intervenir) $ nano intervenir/settings.py
+(venv) $ nano intervenir/settings.py
 ```
 
 Be sure to import os module by adding:
@@ -161,7 +161,7 @@ In order to collect static files, simply add:
 STATIC_ROOT = os.getenv('STATIC_ROOT')
 ```
 
-Tou may want to use media files in your app:
+You may want to use media files in your app:
 ```python
 MEDIA_ROOT = '/var/www/media' # for exemple
 MEDIA_URL = 'media/'
@@ -174,23 +174,23 @@ Don't forget to add `+ static(settings.MEDIA_URL, document_root=settings.MEDIA_R
 
 Let's run `manage.py` tasks to migrate database schema to our PostgreSQL database.
 ```
-(env-intervenir) $ ./manage.py makemigrations
-(env-intervenir) $ ./manage.py migrate
+(venv) $ ./manage.py makemigrations
+(venv) $ ./manage.py migrate
 ```
 
 Create a super user for the project if you need it:
 ```
-(env-intervenir) $ ./manage.py createsuperuser
+(venv) $ ./manage.py createsuperuser
 ```
 
 We can collect th static content to a specific external location (for example `/var/www/static`):
 ```
-(env-intervenir) $ export STATIC_ROOT=/var/www/static/
-(env-intervenir) $ ./manage.py collectstatic
+(venv) $ export STATIC_ROOT=/var/www/static/
+(venv) $ ./manage.py collectstatic
 ```
 After all of this you can verify taht ther is no problems:
 ```
-(env-intervenir) $ ./manage.py check --deploy
+(venv) $ ./manage.py check --deploy
 ```
 ---
 #### Migrate data from SQLite
@@ -207,17 +207,17 @@ DATABASES = {
 Then, activate virtual environment and dump data:
 ```
 $ source env-intervenir/bin/activate
-(env-intervenir) $ ./manage.py dumpdata > datadump.json
+(venv) $ ./manage.py dumpdata > datadump.json
 ```
 
 Now change settings again to PostgreSQL backend. Make sure connection is available:
 ```
-(env-intervenir) $ ./manage.py --run-syncdb
+(venv) $ ./manage.py --run-syncdb
 ```
 
 In order to exclude content type data, we start a new Django shell:
 ```
-(env-intervenir) $ ./manage.py shell
+(venv) $ ./manage.py shell
 ```
 
 Then run this:
@@ -229,7 +229,7 @@ Then run this:
 
 Finally, load data:
 ```
-(env-intervenir) $ ./manage.py loaddata datadump.json
+(venv) $ ./manage.py loaddata datadump.json
 ```
 
 Don't forget to remove useless files:
@@ -247,7 +247,7 @@ $ pip install gunicorn
 
 Now we can leave our virtual environment:
 ```
-(env-intervenir) $ deactivate
+(venv) $ deactivate
 ```
 
 ### Monitor gunicorn with supervisor
@@ -260,15 +260,15 @@ $ sudo apt install supervisor
 
 Then we create a new rule. First create and open a new configuration file:
 ```
-$ sudo nano /etc/supervisor/conf.d/intervenir-gunicorn.conf
+$ sudo nano /etc/supervisor/conf.d/SiteWebLS-gunicorn.conf
 ```
 
 Write this configuration:
 ```desktop
-[program:intervenir-gunicorn]
-command=/path_of_your_project/env-intervenir/bin/gunicorn intervenir.wsgi:application
+[program:SiteWebLS-gunicorn]
+command=/path_of_your_project/venv/bin/gunicorn SiteWebLS.wsgi:application
 user=your_non_sudo_user
-directory=/path_of_your_project/intervenir
+directory=/path_of_your_project/SiteWebLS
 autostart=true
 autorestart=true
 ```
@@ -321,11 +321,11 @@ Next we create the `[Service]` section to specify the user and group that we wan
 User=your_non_sudo_user
 Group=www-data
 WorkingDirectory=/path_of_your_project/
-ExecStart=/path_of_your_project/env-intervenir/bin/gunicorn \
+ExecStart=/path_of_your_project/venv/bin/gunicorn \
           --access-logfile - \
           --workers 3 \
           --bind unix:/run/gunicorn.sock \
-          intervenir.wsgi:application
+          SiteWebLS.wsgi:application
 ```
 
 Finally, we’ll add an `[Install]` section to tell systemd what to link this service to if we enable it to start at boot:
@@ -394,36 +394,90 @@ $ sudo apt install nginx
 
 Then create the configuration file for `Nginx`:
 ```
-$ sudo nano /etc/nginx/sites-available/intervenir
+$ sudo nano /etc/nginx/sites-available/lucie-lebreton.fr.conf
 ```
 
 Inside the file type: 
 ```nginx
 server {
-    listen 80;
-    server_name server_domain server_IP;
+        listen                               443 ssl http2;
+        listen                               [::]:443 ssl http2;
+        server_name                          lucie-lebreton.fr;
 
-    location = /favicon.ico { access_log off; log_not_found off; }
-    location /static/ {
-        root path_to_where_is_stored_static;
-    }
-    //If you configured media in your application
-    location /media/ {
-        root path_to_where_is_stored_media;
-    }
-    
-    location / {
-        include proxy_params;
-        proxy_pass http://unix:/run/gunicorn.sock;
-    }
+
+        # security headers
+        add_header X-XSS-Protection          "1; mode=block" always;
+        # add_header X-Content-Type-Options  "nosniff" always;
+        add_header Referrer-Policy           "strict-origin-when-cross-origin" always;
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+
+        # . files
+        location ~ /\.(?!well-known) {
+            deny all;
+        }
+
+        location / {
+
+            include proxy_params;
+            proxy_pass http://unix:/run/gunicorn.sock;
+
+            proxy_set_header X-Real-IP         $remote_addr;
+            proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+            proxy_pass_header Content-Type;
+        }
+
+        # Django media
+        location /media/ {
+            root /var/www;
+        }
+
+        # Django static
+        location /static/ {
+            root /var/www;
+        }
+
+        # favicon.ico
+        location = /favicon.ico {
+            log_not_found off;
+            access_log    off;
+        }
+        # gzip
+        gzip            on;
+        gzip_vary       on;
+        gzip_proxied    any;
+        gzip_comp_level 6;
+        gzip_types      text/plain text/css text/xml application/json application/javascript application/rss+xml application/atom+xml image/svg+xml;
+
+}
+#HTTP redirect
+server {
+        listen      80;
+        listen      [::]:80;
+        server_name lucie-lebreton.fr;
+
+        location / {
+            return 301 https://lucie-lebreton.fr$request_uri;
+        }
+}
+
+# subdomains redirect
+server {
+    listen              443 ssl http2;
+    listen              [::]:443 ssl http2;
+    server_name         *.lucie-lebreton.fr;
+
+    # SSL
+    return              301 https://lucie-lebreton.fr$request_uri;
 }
 ```
 
 Now we add to a default conf to the file to avoid the sending of request without `Host` to django application:
 ```nginx
 server {
-    listen 80 default_server;
-    return 444;
+        listen 80;
+        listen 443;
+        return 444;
 }
 ```
 Save and close this file.
@@ -450,15 +504,3 @@ If you modify the `Nginx` conf file do:
 ```
 sudo nginx -t && sudo systemctl restart nginx
 ```
-
-### Serve emails with postfix
-**TODO!**
-
-### Use Sentry to monitor issues and web activity
-**TODO!**
-
-## Powerful deployment
-**TODO!**
-
-## Changes that are coming
-**TODO!**
